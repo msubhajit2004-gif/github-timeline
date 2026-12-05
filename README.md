@@ -12,9 +12,9 @@ npm start
 
 Then open <http://localhost:3000>. The server listens on `127.0.0.1` by default; set `PORT` or `HOST` if you need a different address (`HOST=0.0.0.0` lets you try it on a phone over your local network).
 
-There is no build step and no framework. `index.html` can also be opened directly, though the tiny included server is recommended because it adds security headers and keeps the browser in a normal `http://` environment for history, clipboard and storage APIs.
+There is no build step and no application framework. `index.html` can also be opened directly, though the tiny included server is recommended because it adds security headers and keeps the browser in a normal `http://` environment for history, clipboard and storage APIs.
 
-Requirements: Node.js 18 or newer (only for the optional local server). The page itself is plain HTML, CSS and JavaScript; no `npm install` is required.
+Requirements: Node.js 18 or newer (only for the optional local server). The page itself is plain HTML, CSS and JavaScript; no `npm install` is required to run it. The small React Bits hero animation is prebuilt in `assets/`; `npm install` is only needed if you want to rebuild that island.
 
 ## What it does
 
@@ -25,6 +25,7 @@ Requirements: Node.js 18 or newer (only for the optional local server). The page
 - **Shares** the current profile through a `?u=` link and a copy-link button. Browser back/forward works.
 - **Caches responses** in `localStorage` for 15 minutes to reduce GitHub API usage.
 - **Degrades carefully**: loading skeletons, empty states, rate-limit messages, keyboard focus states, reduced-motion support, and a print stylesheet.
+- **Uses a real React Bits component**: the landing headline's accent word is rendered with [EchoText](https://reactbits.dev), giving it a soft overprint-style entrance and a subtle pointer echo. It is progressive enhancement, so the plain word remains if JavaScript is off.
 
 ## Data and the GitHub API
 
@@ -46,6 +47,7 @@ Only data that is already public on GitHub is requested and displayed. No GitHub
 - Profile masthead and year rail on wide screens; a single readable column on phones. The timeline becomes a left-rule list on small screens.
 - All API-provided text is escaped, repository and website links are restricted to safe `http(s)` URLs, and the local server sends a restrictive Content Security Policy.
 - Built with semantic landmarks, a skip link, `aria-live` status updates, pressed states for filters and sorts, and reduced-motion-aware scrolling.
+- The React Bits island runs on Preact's React-compatible runtime to stay small (about 27 KB minified) instead of shipping all of React for one effect. Its source lives in `reactbits/`; rebuild it with `npm install && npm run build:island`. Licenses are in `THIRD_PARTY_NOTICES.md`.
 
 ## Files
 
@@ -55,11 +57,14 @@ Only data that is already public on GitHub is requested and displayed. No GitHub
 | `styles.css` | All presentation, responsive layouts, motion and print styles |
 | `app.js` | Lookup, validation, API access, cache, rendering, filtering, URL sync |
 | `server.js` | Zero-dependency local static server with security headers |
+| `assets/` | Prebuilt React Bits island (`reactbits.js` and `reactbits.css`) |
+| `reactbits/` | EchoText source, mount point, tuning CSS and island build script |
 | `favicon.svg` | Timeline mark |
+| `LICENSE`, `THIRD_PARTY_NOTICES.md` | Project and bundled-component licenses |
 
 ## Deploying
 
-The site is fully static: publish `index.html`, `styles.css`, `app.js` and `favicon.svg` to any static host. `?u=` links work anywhere. `server.js` is only for local use; if you deploy to a host that supports custom response headers, mirror its CSP and security headers there.
+The site is fully static: publish `index.html`, `styles.css`, `app.js`, `favicon.svg` and the `assets/` directory to any static host. `?u=` links work anywhere. `server.js` is only for local use; if you deploy to a host that supports custom response headers, mirror its CSP and security headers there.
 
 ## Limitations
 

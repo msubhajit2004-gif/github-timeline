@@ -4,7 +4,12 @@
   "private": true,
   "description": "Turn any public GitHub profile into a clean, chronological timeline of repositories, grouped by year.",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:island": "node reactbits/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10",
+    "preact": "^10.27.1"
   },
   "engines": {
     "node": ">=18"

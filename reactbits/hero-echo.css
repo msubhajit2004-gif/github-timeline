@@ -1,0 +1,24 @@
+/*
+ * Tuning layer for the React Bits EchoText island. The component's own
+ * stylesheet is imported before this file, so these rules win.
+ */
+
+.hero-accent .echo-text {
+  color: inherit;
+  font-family: inherit;
+  font-style: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  vertical-align: baseline;
+}
+
+.hero-accent .echo-text__echo--front {
+  text-shadow: none;
+}
+
+@media print {
+  .hero-accent .echo-text__echo:not(.echo-text__echo--front) {
+    display: none !important;
+  }
+}

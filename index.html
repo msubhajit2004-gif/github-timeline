@@ -14,7 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="assets/reactbits.css" />
 </head>
 <body data-view="landing">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -61,23 +62,46 @@
       </noscript>
       <section class="lookup" id="lookup" aria-labelledby="lookup-title">
         <div class="lookup-copy">
-          <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>A public record of open-source work</p>
-          <h1 id="lookup-title">The work behind the <em>profile</em>.</h1>
+          <h1 id="lookup-title">The work behind the <span class="hero-accent">profile</span></h1>
           <p class="lede">Enter a GitHub username to turn their public repositories into a readable history — every project, its date, its description, and the years they add up to.</p>
         </div>
 
         <div class="hero-art" aria-hidden="true">
-          <figure class="ledger">
-            <figcaption class="ledger-cap"><span>Reverse chronology</span><span class="ledger-cap-arrow">↓</span></figcaption>
-            <ol class="ledger-list">
-              <li class="ledger-row is-now"><span class="ledger-node"></span><span class="ledger-year">2026</span><span class="ledger-note">Now</span></li>
-              <li class="ledger-row"><span class="ledger-node"></span><span class="ledger-year">2023</span><span class="ledger-note"></span></li>
-              <li class="ledger-row"><span class="ledger-node"></span><span class="ledger-year">2019</span><span class="ledger-note"></span></li>
-              <li class="ledger-row"><span class="ledger-node"></span><span class="ledger-year">2015</span><span class="ledger-note"></span></li>
-              <li class="ledger-row is-first"><span class="ledger-node"></span><span class="ledger-year">2011</span><span class="ledger-note">First</span></li>
-            </ol>
-            <p class="ledger-caption">A working history,<br /><em>arranged by year.</em></p>
-          </figure>
+          <div class="preview-timeline">
+            <div class="preview-entry is-latest">
+              <span class="preview-year">2026</span>
+              <div class="preview-card">
+                <div class="preview-top">
+                  <span class="preview-name">timeline-cli</span>
+                  <span class="preview-stars">★ 1,420</span>
+                </div>
+                <p class="preview-desc">Export public repository history to markdown and PDF.</p>
+                <span class="preview-lang"><span class="preview-lang-dot" style="background:#3178c6"></span>TypeScript</span>
+              </div>
+            </div>
+            <div class="preview-entry">
+              <span class="preview-year">2023</span>
+              <div class="preview-card">
+                <div class="preview-top">
+                  <span class="preview-name">chronicle</span>
+                  <span class="preview-stars">★ 842</span>
+                </div>
+                <p class="preview-desc">Zero-dependency static site generator for release notes.</p>
+                <span class="preview-lang"><span class="preview-lang-dot" style="background:#f1e05a"></span>JavaScript</span>
+              </div>
+            </div>
+            <div class="preview-entry">
+              <span class="preview-year">2019</span>
+              <div class="preview-card">
+                <div class="preview-top">
+                  <span class="preview-name">git-arc</span>
+                  <span class="preview-stars">★ 318</span>
+                </div>
+                <p class="preview-desc">Parse commit logs into clean chronological summaries.</p>
+                <span class="preview-lang"><span class="preview-lang-dot" style="background:#dea584"></span>Rust</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="lookup-controls">
@@ -151,12 +175,11 @@
         <div class="dashboard" id="dashboard">
           <aside class="rail" id="rail">
             <section class="panel chart-panel" id="chart-panel" aria-labelledby="chart-title">
-              <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>At a glance</p>
               <h2 class="panel-title" id="chart-title">Repos by year</h2>
               <p class="panel-sub" id="chart-sub"></p>
               <div class="year-chart" id="year-chart" role="group" aria-label="Filter the timeline by repository creation year"></div>
               <div class="chart-foot">
-                <p class="chart-hint" id="chart-hint">Select a year to filter.</p>
+                <p class="chart-hint" id="chart-hint">Select a year to filter</p>
                 <button class="text-button" id="clear-filter" type="button" data-clear-filter hidden>Show all</button>
               </div>
             </section>
@@ -166,7 +189,6 @@
           <section class="record" id="record" aria-labelledby="record-title">
             <div class="record-head">
               <div class="record-heading">
-                <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>The timeline</p>
                 <h2 id="record-title">Public repositories <span class="record-count" id="record-count"></span></h2>
               </div>
               <div class="sort" role="group" aria-label="Sort repositories">
@@ -190,7 +212,7 @@
     <div class="shell footer-inner">
       <div class="footer-brand">
         <span class="footer-mark" aria-hidden="true">GH/T</span>
-        <p><span class="footer-title">GitHub Timeline</span><br /><span class="footer-tag">A public record of work.</span></p>
+        <p><span class="footer-title">GitHub Timeline</span><br /><span class="footer-tag">A public record of work</span></p>
       </div>
       <p class="footer-note">Data from the <a href="https://docs.github.com/en/rest" target="_blank" rel="noopener noreferrer">GitHub REST API</a>. Public repositories only, cached for 15 minutes.<br />Not affiliated with GitHub. No accounts, no analytics.</p>
     </div>
@@ -199,5 +221,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js" defer></script>
+  <script src="assets/reactbits.js" defer></script>
 </body>
 </html>
