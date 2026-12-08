@@ -1065,7 +1065,7 @@
     els.filterNote.hidden = filter == null;
     els.clearFilter.hidden = filter == null;
     els.chartHint.textContent =
-      filter == null ? "Select a year to filter." : `Showing ${filter} only.`;
+      filter == null ? "Select a year to filter" : `Showing ${filter} only`;
     syncSortButtons();
     syncProfileFilter();
     syncChartSelection();
@@ -1098,7 +1098,7 @@
             : `@${state.profile.login} and @${state.profileB.login}`;
         els.emptyRecord.innerHTML = `
           <p class="empty-mark">0</p>
-          <h3>No public repositories to show.</h3>
+          <h3>No public repositories to show</h3>
           <p><strong>${esc(who)}</strong> ${
           state.yearFilter != null
             ? `had no public repositories created in ${esc(state.yearFilter)}.`
@@ -1108,7 +1108,7 @@
       } else {
         els.emptyRecord.innerHTML = `
           <p class="empty-mark">0</p>
-          <h3>No public repositories yet.</h3>
+          <h3>No public repositories yet</h3>
           <p><strong>@${esc(
             state.profile.login
           )}</strong> has no public repositories. Try another profile above, or <a href="https://github.com/${encodeURIComponent(
