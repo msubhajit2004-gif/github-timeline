@@ -39,6 +39,7 @@
 html {
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
 }
 
 body {
@@ -46,6 +47,7 @@ body {
   flex-direction: column;
   min-height: 100vh;
   margin: 0;
+  overflow-x: clip;
   color: var(--ink);
   background: var(--paper);
   font-family: var(--sans);
@@ -58,6 +60,8 @@ body {
 
 main {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -1996,7 +2000,8 @@ body[data-view="results"] .btn-generate {
     row-gap: 38px;
   }
 
-  .hero-art {
+  .hero-art,
+  .lookup::after {
     display: none;
   }
 
@@ -2279,7 +2284,8 @@ body[data-view="results"] .btn-generate {
   }
 
   .profile-actions .btn-outline {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .profile-bio {
