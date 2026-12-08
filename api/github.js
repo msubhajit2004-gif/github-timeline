@@ -6,7 +6,7 @@ const memoryCache = new Map();
 const MEMORY_TTL_MS = 15 * 60 * 1000;
 
 function validateGitHubPath(rawPath) {
-  if (typeof rawPath !== "string" || !rawPath.startsWith("/users/")) {
+  if (typeof rawPath !== "string") {
     return null;
   }
   let parsed;
@@ -37,6 +37,14 @@ function validateGitHubPath(rawPath) {
       `/users/${encodeURIComponent(login)}/repos` +
       `?per_page=100&page=${page}&sort=created&direction=desc`
     );
+  }
+
+  if (segments.length === 2 && segments[0] === "search" && segments[1] === "users") {
+    const q = String(parsed.searchParams.get("q") || "").trim();
+    if (!q || q.length > 40) return null;
+    const perPage = Number(parsed.searchParams.get("per_page") || "6");
+    if (!Number.isInteger(perPage) || perPage < 1 || perPage > 8) return null;
+    return `/search/users?q=${encodeURIComponent(q)}&per_page=${perPage}`;
   }
 
   return null;

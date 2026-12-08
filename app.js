@@ -93,6 +93,7 @@
     form: document.getElementById("search-form"),
     input: document.getElementById("username"),
     inputVs: document.getElementById("username-vs"),
+    suggestions: document.getElementById("suggestions"),
     compareField: document.getElementById("compare-field"),
     compareToggle: document.getElementById("compare-toggle"),
     submit: document.getElementById("generate-btn"),
@@ -148,6 +149,15 @@
   let controller = null;
   let entranceTimer = null;
   let toastTimer = null;
+
+  const suggestState = {
+    targetInput: null,
+    items: [],
+    activeIndex: -1,
+    timer: null,
+    controller: null,
+    cache: new Map()
+  };
 
   const ESCAPES = {
     "&": "&amp;",
@@ -312,6 +322,167 @@
     els.submit.disabled = busy;
   }
 
+  function closeSuggestions() {
+    window.clearTimeout(suggestState.timer);
+    if (suggestState.controller) {
+      suggestState.controller.abort();
+      suggestState.controller = null;
+    }
+    suggestState.items = [];
+    suggestState.activeIndex = -1;
+    els.suggestions.hidden = true;
+    els.suggestions.innerHTML = "";
+    els.input.setAttribute("aria-expanded", "false");
+    els.inputVs.setAttribute("aria-expanded", "false");
+    els.input.removeAttribute("aria-activedescendant");
+    els.inputVs.removeAttribute("aria-activedescendant");
+  }
+
+  function updateSuggestionHighlight() {
+    const options = els.suggestions.querySelectorAll("[role='option']");
+    options.forEach((opt, idx) => {
+      const active = idx === suggestState.activeIndex;
+      opt.classList.toggle("is-active", active);
+      opt.setAttribute("aria-selected", String(active));
+    });
+    if (suggestState.targetInput) {
+      if (suggestState.activeIndex >= 0 && options[suggestState.activeIndex]) {
+        suggestState.targetInput.setAttribute(
+          "aria-activedescendant",
+          options[suggestState.activeIndex].id
+        );
+      } else {
+        suggestState.targetInput.removeAttribute("aria-activedescendant");
+      }
+    }
+  }
+
+  function renderSuggestions(items, inputEl) {
+    suggestState.targetInput = inputEl;
+    suggestState.items = items;
+    suggestState.activeIndex = -1;
+    if (!items.length) {
+      closeSuggestions();
+      return;
+    }
+    els.suggestions.innerHTML = items
+      .map(
+        (user, idx) => `
+        <li class="suggestion-item" role="option" id="suggestion-${idx}" aria-selected="false" data-login="${esc(
+          user.login
+        )}">
+          <img class="suggestion-avatar" src="https://github.com/${encodeURIComponent(
+            user.login
+          )}.png?size=48" alt="" width="24" height="24" loading="lazy" referrerpolicy="no-referrer" />
+          <span class="suggestion-login">@${esc(user.login)}</span>
+          ${
+            user.type === "Organization"
+              ? '<span class="suggestion-type">Org</span>'
+              : ""
+          }
+        </li>`
+      )
+      .join("");
+    els.suggestions.hidden = false;
+    inputEl.setAttribute("aria-expanded", "true");
+  }
+
+  function pickSuggestion(login) {
+    const target = suggestState.targetInput || els.input;
+    target.value = login;
+    target.removeAttribute("aria-invalid");
+    closeSuggestions();
+    if (!state.compareOpen) {
+      startLookup(login);
+      return;
+    }
+    if (target === els.input && !els.inputVs.value.trim()) {
+      els.inputVs.focus();
+      return;
+    }
+    if (els.input.value.trim() && els.inputVs.value.trim()) {
+      startLookup(els.input.value, els.inputVs.value);
+    }
+  }
+
+  function scheduleSuggestions(inputEl) {
+    const raw = String(inputEl.value || "").trim();
+    if (/github\.com\//i.test(raw)) {
+      closeSuggestions();
+      return;
+    }
+    const q = raw.replace(/^@+/, "");
+    if (!/^[a-z\d-]{2,39}$/i.test(q)) {
+      closeSuggestions();
+      return;
+    }
+
+    const key = q.toLowerCase();
+    const cached = suggestState.cache.get(key);
+    if (cached) {
+      if (document.activeElement === inputEl) {
+        renderSuggestions(cached, inputEl);
+      }
+      return;
+    }
+
+    window.clearTimeout(suggestState.timer);
+    if (suggestState.controller) {
+      suggestState.controller.abort();
+      suggestState.controller = null;
+    }
+
+    suggestState.timer = window.setTimeout(async () => {
+      const ctrl = new AbortController();
+      suggestState.controller = ctrl;
+      try {
+        const result = await githubRequest(
+          `/search/users?q=${encodeURIComponent(q)}&per_page=6`,
+          ctrl.signal
+        );
+        const users = Array.isArray(result?.items)
+          ? result.items
+              .filter((u) => u && typeof u.login === "string")
+              .slice(0, 6)
+              .map((u) => ({ login: u.login, type: u.type || "User" }))
+          : [];
+        suggestState.cache.set(key, users);
+        if (suggestState.cache.size > 60) {
+          const oldest = suggestState.cache.keys().next().value;
+          suggestState.cache.delete(oldest);
+        }
+        if (document.activeElement === inputEl && !ctrl.signal.aborted) {
+          renderSuggestions(users, inputEl);
+        }
+      } catch {
+        /* Autocomplete errors are silent so typing is never disrupted. */
+      }
+    }, 280);
+  }
+
+  function handleSuggestionKeydown(event, inputEl) {
+    if (els.suggestions.hidden || !suggestState.items.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      suggestState.activeIndex =
+        (suggestState.activeIndex + 1) % suggestState.items.length;
+      updateSuggestionHighlight();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      suggestState.activeIndex =
+        suggestState.activeIndex <= 0
+          ? suggestState.items.length - 1
+          : suggestState.activeIndex - 1;
+      updateSuggestionHighlight();
+    } else if (event.key === "Enter" && suggestState.activeIndex >= 0) {
+      event.preventDefault();
+      const chosen = suggestState.items[suggestState.activeIndex];
+      if (chosen) pickSuggestion(chosen.login);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeSuggestions();
+    }
+  }
   function clearNotice() {
     els.notice.hidden = true;
     els.noticeTitle.textContent = "";
@@ -1749,6 +1920,7 @@
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (state.busy) return;
+    closeSuggestions();
     startLookup(
       els.input.value,
       state.compareOpen ? els.inputVs.value : ""
@@ -1757,6 +1929,7 @@
 
   els.compareToggle.addEventListener("click", () => {
     if (state.busy) return;
+    closeSuggestions();
     const next = !state.compareOpen;
     setCompareOpen(next, { focus: next, clearInput: !next });
     if (!next && !els.notice.hidden) clearNotice();
@@ -1765,11 +1938,34 @@
   els.input.addEventListener("input", () => {
     els.input.removeAttribute("aria-invalid");
     if (!els.notice.hidden) clearNotice();
+    scheduleSuggestions(els.input);
   });
 
   els.inputVs.addEventListener("input", () => {
     els.inputVs.removeAttribute("aria-invalid");
     if (!els.notice.hidden) clearNotice();
+    scheduleSuggestions(els.inputVs);
+  });
+
+  els.input.addEventListener("keydown", (event) =>
+    handleSuggestionKeydown(event, els.input)
+  );
+
+  els.inputVs.addEventListener("keydown", (event) =>
+    handleSuggestionKeydown(event, els.inputVs)
+  );
+
+  els.suggestions.addEventListener("mousedown", (event) => {
+    const item = event.target.closest(".suggestion-item[data-login]");
+    if (!item) return;
+    event.preventDefault();
+    pickSuggestion(item.dataset.login);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".search-wrap")) {
+      closeSuggestions();
+    }
   });
 
   els.noticeClose.addEventListener("click", () => {

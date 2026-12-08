@@ -109,29 +109,32 @@
 
         <div class="lookup-controls">
           <p class="compact-eyebrow">Look up another profile</p>
-          <form class="search" id="search-form" novalidate>
-            <div class="search-primary">
-              <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
-              <label class="sr-only" for="username">GitHub username or profile URL</label>
-              <input id="username" name="username" type="text" placeholder="octocat" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" />
-            </div>
-            <div class="search-vs" id="compare-field" hidden>
-              <span class="vs-pill" aria-hidden="true">vs</span>
-              <label class="sr-only" for="username-vs">Second GitHub username or profile URL to compare</label>
-              <input id="username-vs" name="vs" type="text" placeholder="second username" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" />
-            </div>
-            <div class="search-actions">
-              <button class="btn-compare-toggle" id="compare-toggle" type="button" aria-expanded="false" aria-controls="compare-field" title="Compare two profiles">
-                <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>
-                <span>Compare</span>
-              </button>
-              <button class="btn-generate" id="generate-btn" type="submit">
-                <span class="spinner" aria-hidden="true"></span>
-                <span class="btn-generate-label">Generate</span>
-                <svg class="icon btn-generate-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
-              </button>
-            </div>
-          </form>
+          <div class="search-wrap">
+            <form class="search" id="search-form" novalidate>
+              <div class="search-primary">
+                <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                <label class="sr-only" for="username">GitHub username or profile URL</label>
+                <input id="username" name="username" type="text" placeholder="octocat" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" />
+              </div>
+              <div class="search-vs" id="compare-field" hidden>
+                <span class="vs-pill" aria-hidden="true">vs</span>
+                <label class="sr-only" for="username-vs">Second GitHub username or profile URL to compare</label>
+                <input id="username-vs" name="vs" type="text" placeholder="second username" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" />
+              </div>
+              <div class="search-actions">
+                <button class="btn-compare-toggle" id="compare-toggle" type="button" aria-expanded="false" aria-controls="compare-field" title="Compare two profiles">
+                  <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>
+                  <span>Compare</span>
+                </button>
+                <button class="btn-generate" id="generate-btn" type="submit">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn-generate-label">Generate</span>
+                  <svg class="icon btn-generate-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
+                </button>
+              </div>
+            </form>
+            <ul class="suggestions" id="suggestions" role="listbox" aria-label="Matching GitHub profiles" hidden></ul>
+          </div>
 
           <div class="examples" id="examples" role="group" aria-label="Try an example profile">
             <span class="examples-label">Try</span>
