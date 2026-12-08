@@ -92,6 +92,9 @@
   const els = {
     form: document.getElementById("search-form"),
     input: document.getElementById("username"),
+    inputVs: document.getElementById("username-vs"),
+    compareField: document.getElementById("compare-field"),
+    compareToggle: document.getElementById("compare-toggle"),
     submit: document.getElementById("generate-btn"),
     examples: document.getElementById("examples"),
     notice: document.getElementById("notice"),
@@ -106,12 +109,14 @@
     rail: document.getElementById("rail"),
     chartPanel: document.getElementById("chart-panel"),
     chartSub: document.getElementById("chart-sub"),
+    chartLegend: document.getElementById("chart-legend"),
     yearChart: document.getElementById("year-chart"),
     chartHint: document.getElementById("chart-hint"),
     clearFilter: document.getElementById("clear-filter"),
     railNote: document.getElementById("rail-note"),
     record: document.getElementById("record"),
     recordCount: document.getElementById("record-count"),
+    profileFilter: document.getElementById("profile-filter"),
     timeline: document.getElementById("timeline"),
     emptyRecord: document.getElementById("empty-record"),
     filterNote: document.getElementById("filter-note"),
@@ -123,12 +128,19 @@
 
   const state = {
     view: "landing",
+    compareOpen: false,
     profile: null,
+    profileB: null,
     repos: [],
+    reposA: [],
+    reposB: [],
     years: [],
     yearFilter: null,
+    profileFilter: "all",
     sort: "newest",
     truncated: false,
+    truncatedA: false,
+    truncatedB: false,
     busy: false,
     loadingToken: 0
   };
@@ -234,9 +246,12 @@
     } catch {
       /* Fall through to a constructed URL. */
     }
-    if (state.profile && repo?.name) {
+    const owner =
+      repo?._ownerLogin ||
+      (repo?._ownerSide === "b" ? state.profileB?.login : state.profile?.login);
+    if (owner && repo?.name) {
       return `https://github.com/${encodeURIComponent(
-        state.profile.login
+        owner
       )}/${encodeURIComponent(repo.name)}`;
     }
     return "";
@@ -260,6 +275,23 @@
     return LANGUAGE_COLORS[language] || "#8a8270";
   }
 
+  function setCompareOpen(open, options = {}) {
+    state.compareOpen = Boolean(open);
+    els.compareField.hidden = !state.compareOpen;
+    els.compareToggle.setAttribute("aria-expanded", String(state.compareOpen));
+    els.form.dataset.compare = state.compareOpen ? "true" : "false";
+    const submitLabel = els.submit.querySelector(".btn-generate-label");
+    if (submitLabel) {
+      submitLabel.textContent = state.compareOpen ? "Compare" : "Generate";
+    }
+    if (!state.compareOpen && options.clearInput !== false) {
+      els.inputVs.value = "";
+      els.inputVs.removeAttribute("aria-invalid");
+    }
+    if (state.compareOpen && options.focus) {
+      els.inputVs.focus();
+    }
+  }
   function setView(view) {
     state.view = view;
     document.body.dataset.view = view;
@@ -307,9 +339,13 @@
     }, 2400);
   }
 
-  function setDocumentTitle(profile) {
+  function setDocumentTitle(profile, profileB) {
     if (!profile) {
       document.title = DEFAULT_TITLE;
+      return;
+    }
+    if (profileB) {
+      document.title = `@${profile.login} vs @${profileB.login} · GitHub Timeline`;
       return;
     }
     const displayName = profile.name || profile.login;
@@ -359,42 +395,53 @@
     }
   }
 
-  function readUrlLogin() {
+  function readUrlParams() {
     try {
-      return new URL(window.location.href).searchParams.get("u");
+      const params = new URL(window.location.href).searchParams;
+      return { u: params.get("u"), vs: params.get("vs") };
     } catch {
-      return null;
+      return { u: null, vs: null };
     }
   }
 
-  function writeUrlLogin(login, mode) {
+  function writeUrlParams(login, vsLogin, mode) {
     try {
       const url = new URL(window.location.href);
-      if (url.searchParams.get("u") === login && mode === "push") return;
+      const sameU = url.searchParams.get("u") === login;
+      const sameVs = (url.searchParams.get("vs") || null) === (vsLogin || null);
+      if (sameU && sameVs && mode === "push") return;
       url.searchParams.set("u", login);
-      const next = `${url.pathname}${url.search}${url.hash}`;
-      if (mode === "push") {
-        window.history.pushState({ login }, "", next);
+      if (vsLogin) {
+        url.searchParams.set("vs", vsLogin);
       } else {
-        window.history.replaceState({ login }, "", next);
+        url.searchParams.delete("vs");
+      }
+      const next = `${url.pathname}${url.search}${url.hash}`;
+      const historyState = vsLogin ? { login, vs: vsLogin } : { login };
+      if (mode === "push") {
+        window.history.pushState(historyState, "", next);
+      } else {
+        window.history.replaceState(historyState, "", next);
       }
     } catch {
       /* file:// and restricted contexts can reject history updates. */
     }
   }
 
-  function removeUrlLogin(expectedLogin) {
+  function removeUrlParams(expectedLogin) {
     try {
       const url = new URL(window.location.href);
       const current = url.searchParams.get("u");
-      if (!current) return;
+      if (!current && !url.searchParams.get("vs")) return;
       if (
         expectedLogin &&
+        current &&
         current.toLowerCase() !== String(expectedLogin).toLowerCase()
       ) {
         return;
       }
       url.searchParams.delete("u");
+      url.searchParams.delete("vs");
       const next = `${url.pathname}${url.search}${url.hash}`;
       window.history.replaceState({}, "", next);
     } catch {
@@ -510,6 +557,18 @@
     };
   }
 
+  function isComparing() {
+    return Boolean(state.profile && state.profileB);
+  }
+
+  function tagRepos(repositories, side, login) {
+    return repositories.map((repo) => ({
+      ...repo,
+      _ownerSide: side,
+      _ownerLogin: login
+    }));
+  }
+
   function buildYears(repositories) {
     const groups = new Map();
     for (const repo of repositories) {
@@ -519,7 +578,15 @@
       groups.get(year).push(repo);
     }
     return [...groups.entries()]
-      .map(([year, repos]) => ({ year, repos, count: repos.length }))
+      .map(([year, repos]) => {
+        let countA = 0;
+        let countB = 0;
+        for (const repo of repos) {
+          if (repo._ownerSide === "b") countB += 1;
+          else countA += 1;
+        }
+        return { year, repos, count: repos.length, countA, countB };
+      })
       .sort((a, b) => yearValue(b.year) - yearValue(a.year));
   }
 
@@ -611,6 +678,10 @@
                 GitHub profile
                 <span class="sr-only"> (opens in a new tab)</span>
               </a>
+              <button class="btn-outline" type="button" data-start-compare aria-label="Compare with another profile">
+                <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>
+                <span>Compare</span>
+              </button>
               <button class="btn-outline" type="button" data-copy-link aria-label="Copy link to this timeline">
                 <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
                 <span class="copy-label">Copy link</span>
@@ -634,31 +705,170 @@
       </div>`;
   }
 
+  function computeSummaryStats(profile, repos) {
+    let totalStars = 0;
+    const langCounts = new Map();
+    for (const repo of repos) {
+      totalStars += Math.max(0, Number(repo.stargazers_count) || 0);
+      if (typeof repo.language === "string" && repo.language) {
+        langCounts.set(repo.language, (langCounts.get(repo.language) || 0) + 1);
+      }
+    }
+    let topLanguage = "—";
+    let topCount = 0;
+    for (const [lang, count] of langCounts.entries()) {
+      if (count > topCount) {
+        topCount = count;
+        topLanguage = lang;
+      }
+    }
+    return {
+      publicRepos: formatCount(profile.public_repos),
+      stars: formatCount(totalStars),
+      topLanguage
+    };
+  }
+
+  function renderCompareCard(profile, repos, side) {
+    const login = profile.login;
+    const name = profile.name || login;
+    const summary = computeSummaryStats(profile, repos);
+    return `
+      <div class="compare-card" data-side="${side}">
+        <div class="compare-card-head">
+          <div class="compare-avatar">
+            <img src="${avatarUrl(login)}" alt="" width="56" height="56" referrerpolicy="no-referrer" draggable="false" />
+          </div>
+          <div class="compare-identity">
+            <span class="compare-side-tag" data-side="${side}">${side === "a" ? "Profile A" : "Profile B"}</span>
+            <h2 class="compare-name">
+              <a href="https://github.com/${encodeURIComponent(login)}" target="_blank" rel="noopener noreferrer">${esc(name)}<span class="sr-only"> (opens in a new tab)</span></a>
+            </h2>
+            <p class="compare-login">@${esc(login)}</p>
+          </div>
+        </div>
+        <dl class="compare-stats">
+          <div><dt>Repos</dt><dd>${esc(summary.publicRepos)}</dd></div>
+          <div><dt>Stars</dt><dd>${esc(summary.stars)}</dd></div>
+          <div><dt>Top lang</dt><dd>${esc(summary.topLanguage)}</dd></div>
+        </dl>
+      </div>`;
+  }
+
+  function renderComparisonProfile(profileA, profileB, reposA, reposB) {
+    return `
+      <div class="compare-masthead">
+        <div class="compare-masthead-top">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Side-by-side timeline</p>
+            <h1 class="compare-title">@${esc(profileA.login)} <span class="compare-vs">vs</span> @${esc(profileB.login)}</h1>
+          </div>
+          <div class="profile-actions">
+            <button class="btn-outline" type="button" data-swap-compare aria-label="Swap profiles">
+              <svg class="icon" aria-hidden="true"><use href="#i-swap"></use></svg>
+              <span>Swap</span>
+            </button>
+            <button class="btn-outline" type="button" data-copy-link aria-label="Copy link to this comparison">
+              <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
+              <span class="copy-label">Copy link</span>
+            </button>
+            <button class="btn-outline" type="button" data-exit-compare aria-label="Exit comparison and view @${esc(profileA.login)} only">
+              <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+              <span>Single view</span>
+            </button>
+          </div>
+        </div>
+        <div class="compare-cards">
+          ${renderCompareCard(profileA, reposA, "a")}
+          ${renderCompareCard(profileB, reposB, "b")}
+        </div>
+      </div>`;
+  }
+
   function renderChart() {
+    const comparing = isComparing();
     const numericYears = state.years.filter(
       (group) => typeof group.year === "number"
     );
-    const declared = Number(state.profile.public_repos);
-    const countText = state.truncated
-      ? `${formatCount(state.repos.length)} of ${formatCount(declared)} public repositories`
-      : `${formatCount(state.repos.length)} public ${plural(
-          state.repos.length,
-          "repository",
-          "repositories"
-        )}`;
-    const numbers = numericYears.map((group) => group.year);
-    const range = numbers.length
-      ? Math.min(...numbers) === Math.max(...numbers)
-        ? String(numbers[0])
-        : `${Math.min(...numbers)}–${Math.max(...numbers)}`
-      : "";
-    els.chartSub.textContent = range ? `${countText} · ${range}` : countText;
+
+    if (comparing) {
+      const combinedCount = state.repos.length;
+      const numbers = numericYears.map((group) => group.year);
+      const range = numbers.length
+        ? Math.min(...numbers) === Math.max(...numbers)
+          ? String(numbers[0])
+          : `${Math.min(...numbers)}–${Math.max(...numbers)}`
+        : "";
+      els.chartSub.textContent = range
+        ? `${formatCount(combinedCount)} combined repos · ${range}`
+        : `${formatCount(combinedCount)} combined repos`;
+      els.chartLegend.hidden = false;
+      els.chartLegend.innerHTML = `
+        <span class="legend-item" data-side="a"><span class="legend-dot" aria-hidden="true"></span>@${esc(
+          state.profile.login
+        )}</span>
+        <span class="legend-item" data-side="b"><span class="legend-dot" aria-hidden="true"></span>@${esc(
+          state.profileB.login
+        )}</span>`;
+    } else {
+      els.chartLegend.hidden = true;
+      els.chartLegend.innerHTML = "";
+      const declared = Number(state.profile.public_repos);
+      const countText = state.truncated
+        ? `${formatCount(state.repos.length)} of ${formatCount(declared)} public repositories`
+        : `${formatCount(state.repos.length)} public ${plural(
+            state.repos.length,
+            "repository",
+            "repositories"
+          )}`;
+      const numbers = numericYears.map((group) => group.year);
+      const range = numbers.length
+        ? Math.min(...numbers) === Math.max(...numbers)
+          ? String(numbers[0])
+          : `${Math.min(...numbers)}–${Math.max(...numbers)}`
+        : "";
+      els.chartSub.textContent = range ? `${countText} · ${range}` : countText;
+    }
 
     els.yearChart.hidden = numericYears.length === 0;
     if (!numericYears.length) {
       els.yearChart.innerHTML = "";
       els.chartHint.textContent = "No dated repositories to chart.";
       els.clearFilter.hidden = true;
+      return;
+    }
+
+    if (comparing) {
+      const maxPerSide = Math.max(
+        ...numericYears.map((group) => Math.max(group.countA, group.countB)),
+        1
+      );
+      els.yearChart.innerHTML = numericYears
+        .map((group, index) => {
+          const widthA = group.countA
+            ? Math.max(5, Math.round((group.countA / maxPerSide) * 100))
+            : 0;
+          const widthB = group.countB
+            ? Math.max(5, Math.round((group.countB / maxPerSide) * 100))
+            : 0;
+          return `
+            <button class="year-bar year-bar--compare" type="button" data-year="${group.year}" aria-pressed="false" aria-label="${group.year}: ${group.countA} for @${esc(
+            state.profile.login
+          )}, ${group.countB} for @${esc(
+            state.profileB.login
+          )}. Filter the timeline by this year." style="--i:${Math.min(
+            index,
+            12
+          )}">
+              <span class="year-bar-label">${group.year}</span>
+              <span class="year-bar-track year-bar-track--dual">
+                <span class="year-bar-fill year-bar-fill--a" style="--w:${widthA}%"></span>
+                <span class="year-bar-fill year-bar-fill--b" style="--w:${widthB}%"></span>
+              </span>
+              <span class="year-bar-count">${group.countA}/${group.countB}</span>
+            </button>`;
+        })
+        .join("");
       return;
     }
 
@@ -684,12 +894,18 @@
   }
 
   function renderEntry(repo) {
+    const comparing = isComparing();
+    const side = repo._ownerSide || "a";
+    const ownerLogin = repo._ownerLogin || state.profile?.login || "";
     const url = safeRepoUrl(repo);
     const name = esc(repo.name || "Untitled repository");
     const description = String(repo.description || "").trim();
     const language = typeof repo.language === "string" ? repo.language : "";
     const stars = Math.max(0, Number(repo.stargazers_count) || 0);
     const forks = Math.max(0, Number(repo.forks_count) || 0);
+    const ownerBadge = comparing
+      ? `<span class="entry-owner" data-side="${side}">@${esc(ownerLogin)}</span>`
+      : "";
     const badges = [
       repo.fork ? '<span class="badge">Fork</span>' : "",
       repo.archived ? '<span class="badge badge-archived">Archived</span>' : ""
@@ -732,8 +948,8 @@
       : `<span class="entry-name">${name}</span>`;
 
     return `
-      <article class="entry">
-        <div class="entry-when"><time${dateAttribute}>${esc(
+      <article class="entry"${comparing ? ` data-side="${side}"` : ""}>
+        <div class="entry-when">${ownerBadge}<time${dateAttribute}>${esc(
       formatDate(repo.created_at)
     )}</time></div>
         <div class="entry-body">
@@ -776,26 +992,58 @@
     els.clearFilter.hidden = state.yearFilter == null;
   }
 
+  function syncProfileFilter() {
+    if (!isComparing()) {
+      els.profileFilter.hidden = true;
+      els.profileFilter.innerHTML = "";
+      return;
+    }
+    els.profileFilter.hidden = false;
+    els.profileFilter.innerHTML = `
+      <button type="button" data-profile-filter="all" aria-pressed="${
+        state.profileFilter === "all"
+      }">All</button>
+      <button type="button" data-profile-filter="a" data-side="a" aria-pressed="${
+        state.profileFilter === "a"
+      }">@${esc(state.profile.login)}</button>
+      <button type="button" data-profile-filter="b" data-side="b" aria-pressed="${
+        state.profileFilter === "b"
+      }">@${esc(state.profileB.login)}</button>`;
+  }
+
   function renderTimeline() {
-    const total = state.repos.length;
+    const comparing = isComparing();
+    const profileFilteredRepos =
+      comparing && state.profileFilter !== "all"
+        ? state.repos.filter((repo) => repo._ownerSide === state.profileFilter)
+        : state.repos;
+    const activeYears =
+      comparing && state.profileFilter !== "all"
+        ? buildYears(profileFilteredRepos)
+        : state.years;
+
+    const total = profileFilteredRepos.length;
     const filter = state.yearFilter;
     const filteredGroups =
       filter == null
-        ? state.years
-        : state.years.filter((group) => String(group.year) === filter);
+        ? activeYears
+        : activeYears.filter((group) => String(group.year) === filter);
     const visibleCount = filteredGroups.reduce(
       (sum, group) => sum + group.count,
       0
     );
 
     els.timeline.classList.remove("is-entering");
+    els.timeline.dataset.compare = comparing ? "true" : "false";
+    els.timeline.dataset.profileFilter = comparing ? state.profileFilter : "all";
     els.recordCount.textContent = String(visibleCount);
-    els.sort.hidden = total === 0;
+    els.sort.hidden = state.repos.length === 0;
     els.filterNote.hidden = filter == null;
     els.clearFilter.hidden = filter == null;
     els.chartHint.textContent =
       filter == null ? "Select a year to filter." : `Showing ${filter} only.`;
     syncSortButtons();
+    syncProfileFilter();
     syncChartSelection();
 
     if (filter != null) {
@@ -817,15 +1065,33 @@
       els.timeline.innerHTML = "";
       els.timeline.hidden = true;
       els.emptyRecord.hidden = false;
-      els.emptyRecord.innerHTML = `
-        <p class="empty-mark">0</p>
-        <h3>No public repositories yet.</h3>
-        <p><strong>@${esc(
+      if (comparing) {
+        const who =
+          state.profileFilter === "a"
+            ? `@${state.profile.login}`
+            : state.profileFilter === "b"
+            ? `@${state.profileB.login}`
+            : `@${state.profile.login} and @${state.profileB.login}`;
+        els.emptyRecord.innerHTML = `
+          <p class="empty-mark">0</p>
+          <h3>No public repositories to show.</h3>
+          <p><strong>${esc(who)}</strong> ${
+          state.yearFilter != null
+            ? `had no public repositories created in ${esc(state.yearFilter)}.`
+            : "has no public repositories."
+        }</p>`;
+        els.live.textContent = `No public repositories found for ${who}.`;
+      } else {
+        els.emptyRecord.innerHTML = `
+          <p class="empty-mark">0</p>
+          <h3>No public repositories yet.</h3>
+          <p><strong>@${esc(
+            state.profile.login
+          )}</strong> has no public repositories. Try another profile above, or <a href="https://github.com/${encodeURIComponent(
           state.profile.login
-        )}</strong> has no public repositories. Try another profile above, or <a href="https://github.com/${encodeURIComponent(
-        state.profile.login
-      )}" target="_blank" rel="noopener noreferrer">view this profile on GitHub</a>.</p>`;
-      els.live.textContent = `No public repositories found for @${state.profile.login}.`;
+        )}" target="_blank" rel="noopener noreferrer">view this profile on GitHub</a>.</p>`;
+        els.live.textContent = `No public repositories found for @${state.profile.login}.`;
+      }
       return;
     }
 
@@ -835,7 +1101,7 @@
     els.emptyRecord.innerHTML = "";
 
     if (filter == null && state.sort === "stars") {
-      const flat = sortRepos(state.repos);
+      const flat = sortRepos(profileFilteredRepos);
       els.timeline.innerHTML = `<div class="entries entries--flat">${flat
         .map(renderEntry)
         .join("")}</div>`;
@@ -845,6 +1111,7 @@
     let groups = [...filteredGroups];
     if (filter == null && state.sort === "oldest") groups.reverse();
 
+    const useTwoLane = comparing && state.profileFilter === "all";
     els.timeline.innerHTML = groups
       .map((group, index) => {
         const entries = sortRepos(group.repos);
@@ -862,13 +1129,25 @@
         )}</span>
               <span class="year-rule" aria-hidden="true"></span>
             </div>
-            <div class="entries">${entries.map(renderEntry).join("")}</div>
+            <div class="entries${useTwoLane ? " entries--compare" : ""}">${entries
+          .map(renderEntry)
+          .join("")}</div>
           </section>`;
       })
       .join("");
   }
 
   function updateRailNote() {
+    if (isComparing()) {
+      if (state.truncated) {
+        els.railNote.innerHTML =
+          "Showing up to the <strong>500 most recently created</strong> public repositories per profile. Profiles are cached for 15 minutes.";
+      } else {
+        els.railNote.innerHTML =
+          "Only <strong>public repositories</strong> are shown for both profiles. Profiles are cached for 15 minutes to respect GitHub&rsquo;s API limits.";
+      }
+      return;
+    }
     const declared = Number(state.profile.public_repos);
     const shown = state.repos.length;
     if (state.truncated) {
@@ -905,6 +1184,18 @@
     }, 1400);
   }
 
+  function setProfileFilter(filter) {
+    if (!["all", "a", "b"].includes(filter)) return;
+    if (state.profileFilter === filter) return;
+    state.profileFilter = filter;
+    renderTimeline();
+    if (filter === "all") {
+      els.live.textContent = "Showing repositories from both profiles.";
+    } else {
+      const who = filter === "a" ? state.profile?.login : state.profileB?.login;
+      els.live.textContent = `Showing repositories for @${who} only.`;
+    }
+  }
   function clearYearFilter() {
     if (state.yearFilter == null) return;
     state.yearFilter = null;
@@ -963,9 +1254,18 @@
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("u", state.profile.login);
+      if (state.profileB) {
+        url.searchParams.set("vs", state.profileB.login);
+      } else {
+        url.searchParams.delete("vs");
+      }
       link = url.href;
     } catch {
-      link = `?u=${encodeURIComponent(state.profile.login)}`;
+      link = state.profileB
+        ? `?u=${encodeURIComponent(state.profile.login)}&vs=${encodeURIComponent(
+            state.profileB.login
+          )}`
+        : `?u=${encodeURIComponent(state.profile.login)}`;
     }
 
     let copied = false;
@@ -1012,64 +1312,111 @@
     }, 2000);
   }
 
-  function beginLoading(login) {
+  function beginLoading(login, loginB) {
     clearNotice();
     window.clearTimeout(entranceTimer);
     els.results.classList.remove("is-entering");
     els.yearChart.classList.remove("is-entering");
     els.timeline.classList.remove("is-entering");
-    els.loadingLogin.textContent = `@${login}`;
+    const label = loginB ? `@${login} and @${loginB}` : `@${login}`;
+    els.loadingLogin.textContent = label;
     setBusy(true);
     setView("loading");
-    document.title = `Looking up @${login} — GitHub Timeline`;
-    els.live.textContent = `Loading public repositories for @${login}.`;
+    document.title = `Looking up ${label} — GitHub Timeline`;
+    els.live.textContent = `Loading public repositories for ${label}.`;
   }
 
-  function finishLookup(data, animate) {
+  function finishLookup(dataA, dataB, animate) {
     controller = null;
-    const profile = data.profile;
-    const repositories = Array.isArray(data.repos)
-      ? data.repos.filter((repo) => repo && repo.name)
+    const profileA = dataA.profile;
+    const reposA = Array.isArray(dataA.repos)
+      ? dataA.repos.filter((repo) => repo && repo.name)
       : [];
 
-    state.profile = profile;
-    state.repos = repositories;
-    state.truncated = Boolean(data.truncated);
-    state.years = buildYears(repositories);
+    state.profile = profileA;
+    state.reposA = reposA;
+    state.truncatedA = Boolean(dataA.truncated);
+
+    if (dataB && dataB.profile) {
+      const profileB = dataB.profile;
+      const reposB = Array.isArray(dataB.repos)
+        ? dataB.repos.filter((repo) => repo && repo.name)
+        : [];
+      state.profileB = profileB;
+      state.reposB = reposB;
+      state.truncatedB = Boolean(dataB.truncated);
+      state.repos = [
+        ...tagRepos(reposA, "a", profileA.login),
+        ...tagRepos(reposB, "b", profileB.login)
+      ];
+      state.truncated = state.truncatedA || state.truncatedB;
+      setCompareOpen(true, { clearInput: false });
+      els.input.value = profileA.login;
+      els.inputVs.value = profileB.login;
+      writeUrlParams(profileA.login, profileB.login, "replace");
+      els.profile.innerHTML = renderComparisonProfile(
+        profileA,
+        profileB,
+        reposA,
+        reposB
+      );
+      setDocumentTitle(profileA, profileB);
+    } else {
+      state.profileB = null;
+      state.reposB = [];
+      state.truncatedB = false;
+      state.repos = reposA;
+      state.truncated = state.truncatedA;
+      setCompareOpen(false);
+      els.input.value = profileA.login;
+      writeUrlParams(profileA.login, null, "replace");
+      els.profile.innerHTML = renderProfile(profileA);
+      setDocumentTitle(profileA, null);
+    }
+
+    state.years = buildYears(state.repos);
     state.yearFilter = null;
+    state.profileFilter = "all";
     state.sort = "newest";
 
     setBusy(false);
     clearNotice();
-    els.input.value = profile.login;
     els.input.removeAttribute("aria-invalid");
-    writeUrlLogin(profile.login, "replace");
+    els.inputVs.removeAttribute("aria-invalid");
 
-    els.profile.innerHTML = renderProfile(profile);
     renderChart();
     renderTimeline();
     updateRailNote();
     setView("results");
-    setDocumentTitle(profile);
     if (animate) playEntrance();
 
-    els.live.textContent = `Showing ${repositories.length} public ${plural(
-      repositories.length,
-      "repository",
-      "repositories"
-    )} for ${profile.name || profile.login}.`;
+    if (state.profileB) {
+      els.live.textContent = `Comparing @${profileA.login} and @${state.profileB.login} across ${state.repos.length} public repositories.`;
+    } else {
+      els.live.textContent = `Showing ${reposA.length} public ${plural(
+        reposA.length,
+        "repository",
+        "repositories"
+      )} for ${profileA.name || profileA.login}.`;
+    }
   }
 
-  function handleLookupError(error, login) {
+  function handleLookupError(error, failedLogin, preserved = {}) {
     if (!error || error.name === "AbortError") return;
 
     controller = null;
     state.loadingToken += 1;
     state.profile = null;
+    state.profileB = null;
     state.repos = [];
+    state.reposA = [];
+    state.reposB = [];
     state.years = [];
     state.yearFilter = null;
+    state.profileFilter = "all";
     state.truncated = false;
+    state.truncatedA = false;
+    state.truncatedB = false;
     state.sort = "newest";
 
     setBusy(false);
@@ -1085,15 +1432,26 @@
     els.dashboard.classList.remove("is-empty");
     setView("landing");
     setDocumentTitle(null);
-    removeUrlLogin(login);
-    els.input.value = login;
+    removeUrlParams(preserved.loginA || failedLogin);
+    if (preserved.loginA != null) els.input.value = preserved.loginA;
+    else els.input.value = failedLogin;
+    if (preserved.loginB != null) {
+      setCompareOpen(true, { clearInput: false });
+      els.inputVs.value = preserved.loginB;
+    }
     els.input.removeAttribute("aria-invalid");
+    els.inputVs.removeAttribute("aria-invalid");
+    if (preserved.failedSide === "b") {
+      els.inputVs.setAttribute("aria-invalid", "true");
+    } else {
+      els.input.setAttribute("aria-invalid", "true");
+    }
 
     let title = "Something went wrong";
     let body = "We couldn't build this timeline. Please try again.";
 
     if (error.kind === "notfound") {
-      title = `No profile found for @${login}`;
+      title = `No profile found for @${failedLogin}`;
       body =
         "We couldn't find that username on GitHub. Check the spelling, or paste a full github.com profile URL.";
     } else if (error.kind === "rate") {
@@ -1136,10 +1494,16 @@
     }
     setBusy(false);
     state.profile = null;
+    state.profileB = null;
     state.repos = [];
+    state.reposA = [];
+    state.reposB = [];
     state.years = [];
     state.yearFilter = null;
+    state.profileFilter = "all";
     state.truncated = false;
+    state.truncatedA = false;
+    state.truncatedB = false;
     state.sort = "newest";
     window.clearTimeout(entranceTimer);
     els.results.classList.remove("is-entering");
@@ -1152,19 +1516,38 @@
     els.filterNote.hidden = true;
     els.dashboard.classList.remove("is-empty");
     els.input.removeAttribute("aria-invalid");
+    els.inputVs.removeAttribute("aria-invalid");
     clearNotice();
     setView("landing");
     setDocumentTitle(null);
     els.live.textContent = "";
-    if (options.clearInput) els.input.value = "";
+    if (options.clearInput) {
+      els.input.value = "";
+      setCompareOpen(false);
+    }
   }
 
-  async function startLookup(raw, options = {}) {
-    const attempted = String(raw ?? "").trim();
+  async function fetchUserWithCache(login, signal) {
+    const cached = readCache(login);
+    if (cached) return cached;
+    const data = await fetchTimeline(login, signal);
+    writeCache(data);
+    return data;
+  }
+
+  async function startLookup(rawA, rawB, options = {}) {
+    const opts =
+      rawB && typeof rawB === "object" && !Array.isArray(rawB) ? rawB : options;
+    const rawVs = typeof rawB === "string" ? rawB : "";
+    const attemptedA = String(rawA ?? "").trim();
+    const attemptedB = String(rawVs ?? "").trim();
+    const wantsCompare = Boolean(attemptedB);
+
     els.input.removeAttribute("aria-invalid");
+    els.inputVs.removeAttribute("aria-invalid");
     clearNotice();
 
-    if (!attempted) {
+    if (!attemptedA) {
       if (state.view !== "results") setView("landing");
       els.input.setAttribute("aria-invalid", "true");
       showFormError(
@@ -1174,8 +1557,8 @@
       return;
     }
 
-    const login = parseLogin(attempted);
-    if (!isValidLogin(login)) {
+    const loginA = parseLogin(attemptedA);
+    if (!isValidLogin(loginA)) {
       if (state.view !== "results") setView("landing");
       els.input.setAttribute("aria-invalid", "true");
       showFormError(
@@ -1186,58 +1569,144 @@
       return;
     }
 
+    let loginB = null;
+    if (wantsCompare) {
+      loginB = parseLogin(attemptedB);
+      if (!isValidLogin(loginB)) {
+        if (state.view !== "results") setView("landing");
+        setCompareOpen(true, { clearInput: false });
+        els.inputVs.setAttribute("aria-invalid", "true");
+        showFormError(
+          "The second username isn’t valid",
+          "Use letters, numbers and single hyphens — up to 39 characters. A full github.com profile URL works too."
+        );
+        els.live.textContent = "The second GitHub username isn’t valid.";
+        return;
+      }
+      if (loginA.toLowerCase() === loginB.toLowerCase()) {
+        if (state.view !== "results") setView("landing");
+        setCompareOpen(true, { clearInput: false });
+        els.inputVs.setAttribute("aria-invalid", "true");
+        showFormError(
+          "Choose two different profiles",
+          `@${loginA} cannot be compared with itself. Enter a different second username.`
+        );
+        els.live.textContent = "Choose two different GitHub usernames to compare.";
+        return;
+      }
+    }
+
     const token = ++state.loadingToken;
     if (controller) {
       controller.abort();
       controller = null;
     }
 
-    if (options.pushUrl !== false) {
-      writeUrlLogin(login, "push");
+    if (opts.pushUrl !== false) {
+      writeUrlParams(loginA, loginB, "push");
     }
 
-    els.input.value = login;
-    const cached = readCache(login);
-    if (cached) {
-      finishLookup(cached, true);
+    els.input.value = loginA;
+    if (loginB) {
+      setCompareOpen(true, { clearInput: false });
+      els.inputVs.value = loginB;
+    } else {
+      setCompareOpen(false);
+    }
+
+    const cachedA = readCache(loginA);
+    const cachedB = loginB ? readCache(loginB) : null;
+    if (cachedA && (!loginB || cachedB)) {
+      finishLookup(cachedA, cachedB, true);
       return;
     }
 
     controller = new AbortController();
-    beginLoading(login);
+    beginLoading(loginA, loginB);
 
+    if (!loginB) {
+      try {
+        const dataA = await fetchUserWithCache(loginA, controller.signal);
+        if (token !== state.loadingToken) return;
+        finishLookup(dataA, null, true);
+      } catch (error) {
+        if (token !== state.loadingToken) return;
+        if (error && error.name === "AbortError") return;
+        handleLookupError(error, loginA, { loginA, failedSide: "a" });
+      } finally {
+        if (token === state.loadingToken) setBusy(false);
+      }
+      return;
+    }
+
+    let failedSide = "a";
+    let failedLogin = loginA;
     try {
-      const data = await fetchTimeline(login, controller.signal);
+      const promiseA = fetchUserWithCache(loginA, controller.signal).catch(
+        (error) => {
+          failedSide = "a";
+          failedLogin = loginA;
+          throw error;
+        }
+      );
+      const promiseB = fetchUserWithCache(loginB, controller.signal).catch(
+        (error) => {
+          failedSide = "b";
+          failedLogin = loginB;
+          throw error;
+        }
+      );
+      const [dataA, dataB] = await Promise.all([promiseA, promiseB]);
       if (token !== state.loadingToken) return;
-      writeCache(data);
-      finishLookup(data, true);
+      finishLookup(dataA, dataB, true);
     } catch (error) {
       if (token !== state.loadingToken) return;
       if (error && error.name === "AbortError") return;
-      handleLookupError(error, login);
+      handleLookupError(error, failedLogin, {
+        loginA,
+        loginB,
+        failedSide
+      });
     } finally {
       if (token === state.loadingToken) setBusy(false);
     }
   }
 
   function handlePopState() {
-    const raw = readUrlLogin();
-    if (!raw) {
+    const { u: rawU, vs: rawVs } = readUrlParams();
+    if (!rawU) {
       resetToLanding({ clearInput: true });
       return;
     }
-    const login = parseLogin(raw);
-    if (!isValidLogin(login)) {
+    const loginA = parseLogin(rawU);
+    if (!isValidLogin(loginA)) {
       resetToLanding({ clearInput: true });
-      removeUrlLogin();
+      removeUrlParams();
       showFormError(
         "That link isn’t valid",
         "The shared link does not contain a valid GitHub username. Enter one above to start."
       );
       return;
     }
-    els.input.value = login;
-    startLookup(login, { pushUrl: false });
+    const loginB = rawVs ? parseLogin(rawVs) : "";
+    if (rawVs && !isValidLogin(loginB)) {
+      resetToLanding({ clearInput: true });
+      removeUrlParams();
+      showFormError(
+        "That link isn’t valid",
+        "The shared comparison link does not contain valid GitHub usernames."
+      );
+      return;
+    }
+    els.input.value = loginA;
+    if (loginB) {
+      setCompareOpen(true, { clearInput: false });
+      els.inputVs.value = loginB;
+      startLookup(loginA, loginB, { pushUrl: false });
+    } else {
+      setCompareOpen(false);
+      startLookup(loginA, "", { pushUrl: false });
+    }
   }
 
   // ---------- events ----------
@@ -1245,7 +1714,17 @@
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (state.busy) return;
-    startLookup(els.input.value);
+    startLookup(
+      els.input.value,
+      state.compareOpen ? els.inputVs.value : ""
+    );
+  });
+
+  els.compareToggle.addEventListener("click", () => {
+    if (state.busy) return;
+    const next = !state.compareOpen;
+    setCompareOpen(next, { focus: next, clearInput: !next });
+    if (!next && !els.notice.hidden) clearNotice();
   });
 
   els.input.addEventListener("input", () => {
@@ -1253,22 +1732,40 @@
     if (!els.notice.hidden) clearNotice();
   });
 
+  els.inputVs.addEventListener("input", () => {
+    els.inputVs.removeAttribute("aria-invalid");
+    if (!els.notice.hidden) clearNotice();
+  });
+
   els.noticeClose.addEventListener("click", () => {
     els.input.removeAttribute("aria-invalid");
+    els.inputVs.removeAttribute("aria-invalid");
     clearNotice();
   });
 
   els.examples.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-login]");
     if (!button || state.busy) return;
-    els.input.value = button.dataset.login;
-    startLookup(button.dataset.login);
+    const clicked = button.dataset.login;
+    if (state.compareOpen && els.input.value.trim()) {
+      els.inputVs.value = clicked;
+      startLookup(els.input.value, clicked);
+      return;
+    }
+    els.input.value = clicked;
+    startLookup(clicked);
   });
 
   els.sort.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-sort]");
     if (!button) return;
     setSort(button.dataset.sort);
+  });
+
+  els.profileFilter.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-profile-filter]");
+    if (!button) return;
+    setProfileFilter(button.dataset.profileFilter);
   });
 
   els.yearChart.addEventListener("click", (event) => {
@@ -1284,22 +1781,55 @@
       return;
     }
     const copy = event.target.closest("[data-copy-link]");
-    if (copy) copyProfileLink(copy);
+    if (copy) {
+      copyProfileLink(copy);
+      return;
+    }
+    const startCompare = event.target.closest("[data-start-compare]");
+    if (startCompare && state.profile) {
+      setCompareOpen(true, { focus: true });
+      els.input.value = state.profile.login;
+      els.lookup.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "nearest"
+      });
+      return;
+    }
+    const swapCompare = event.target.closest("[data-swap-compare]");
+    if (swapCompare && isComparing()) {
+      startLookup(state.profileB.login, state.profile.login);
+      return;
+    }
+    const exitCompare = event.target.closest("[data-exit-compare]");
+    if (exitCompare && state.profile) {
+      startLookup(state.profile.login, "");
+    }
   });
 
   window.addEventListener("popstate", handlePopState);
 
   // ---------- boot ----------
 
-  const initialLogin = readUrlLogin();
+  const { u: initialLogin, vs: initialVs } = readUrlParams();
   if (initialLogin) {
-    const login = parseLogin(initialLogin);
-    if (isValidLogin(login)) {
-      els.input.value = login;
-      startLookup(login, { pushUrl: false });
+    const loginA = parseLogin(initialLogin);
+    const loginB = initialVs ? parseLogin(initialVs) : "";
+    if (isValidLogin(loginA) && (!initialVs || isValidLogin(loginB))) {
+      els.input.value = loginA;
+      if (loginB) {
+        setCompareOpen(true, { clearInput: false });
+        els.inputVs.value = loginB;
+        startLookup(loginA, loginB, { pushUrl: false });
+      } else {
+        startLookup(loginA, "", { pushUrl: false });
+      }
     } else {
-      removeUrlLogin();
+      removeUrlParams();
       els.input.value = initialLogin;
+      if (initialVs) {
+        setCompareOpen(true, { clearInput: false });
+        els.inputVs.value = initialVs;
+      }
       setView("landing");
       showFormError(
         "That link isn’t valid",

@@ -34,6 +34,9 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L22 20H2z"/><path d="M12 9v5M12 17.2v.3"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M8 4v16M16 4v16"/><circle cx="8" cy="9" r="2.5"/><circle cx="16" cy="15" r="2.5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   </svg>
 
   <header class="site-header">
@@ -107,14 +110,27 @@
         <div class="lookup-controls">
           <p class="compact-eyebrow">Look up another profile</p>
           <form class="search" id="search-form" novalidate>
-            <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
-            <label class="sr-only" for="username">GitHub username or profile URL</label>
-            <input id="username" name="username" type="text" placeholder="octocat" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" />
-            <button class="btn-generate" id="generate-btn" type="submit">
-              <span class="spinner" aria-hidden="true"></span>
-              <span class="btn-generate-label">Generate</span>
-              <svg class="icon btn-generate-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
-            </button>
+            <div class="search-primary">
+              <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <label class="sr-only" for="username">GitHub username or profile URL</label>
+              <input id="username" name="username" type="text" placeholder="octocat" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" />
+            </div>
+            <div class="search-vs" id="compare-field" hidden>
+              <span class="vs-pill" aria-hidden="true">vs</span>
+              <label class="sr-only" for="username-vs">Second GitHub username or profile URL to compare</label>
+              <input id="username-vs" name="vs" type="text" placeholder="second username" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="120" aria-describedby="search-hint" />
+            </div>
+            <div class="search-actions">
+              <button class="btn-compare-toggle" id="compare-toggle" type="button" aria-expanded="false" aria-controls="compare-field" title="Compare two profiles">
+                <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>
+                <span>Compare</span>
+              </button>
+              <button class="btn-generate" id="generate-btn" type="submit">
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="btn-generate-label">Generate</span>
+                <svg class="icon btn-generate-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
+              </button>
+            </div>
           </form>
 
           <div class="examples" id="examples" role="group" aria-label="Try an example profile">
@@ -177,6 +193,7 @@
             <section class="panel chart-panel" id="chart-panel" aria-labelledby="chart-title">
               <h2 class="panel-title" id="chart-title">Repos by year</h2>
               <p class="panel-sub" id="chart-sub"></p>
+              <div class="chart-legend" id="chart-legend" hidden></div>
               <div class="year-chart" id="year-chart" role="group" aria-label="Filter the timeline by repository creation year"></div>
               <div class="chart-foot">
                 <p class="chart-hint" id="chart-hint">Select a year to filter</p>
@@ -191,10 +208,13 @@
               <div class="record-heading">
                 <h2 id="record-title">Public repositories <span class="record-count" id="record-count"></span></h2>
               </div>
-              <div class="sort" role="group" aria-label="Sort repositories">
-                <button type="button" data-sort="newest" aria-pressed="true">Newest</button>
-                <button type="button" data-sort="oldest" aria-pressed="false">Oldest</button>
-                <button type="button" data-sort="stars" aria-pressed="false">Most starred</button>
+              <div class="record-controls">
+                <div class="profile-filter" id="profile-filter" role="group" aria-label="Filter by profile" hidden></div>
+                <div class="sort" role="group" aria-label="Sort repositories">
+                  <button type="button" data-sort="newest" aria-pressed="true">Newest</button>
+                  <button type="button" data-sort="oldest" aria-pressed="false">Oldest</button>
+                  <button type="button" data-sort="stars" aria-pressed="false">Most starred</button>
+                </div>
               </div>
             </div>
             <div class="filter-note" id="filter-note" hidden></div>
