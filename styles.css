@@ -56,11 +56,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-::selection {
-  background: var(--accent-soft);
-  color: var(--ink);
-}
-
 main {
   flex: 1;
   min-height: 0;
@@ -339,7 +334,9 @@ main:focus {
   position: relative;
   z-index: 3;
   grid-area: controls;
-  max-width: 640px;
+  width: 100%;
+  max-width: 620px;
+  min-width: 0;
 }
 
 .lookup h1 {
@@ -365,13 +362,6 @@ main:focus {
   color: var(--ink-soft);
   font-size: clamp(15.5px, 1.4vw, 17.5px);
   line-height: 1.65;
-}
-
-.lookup-controls {
-  grid-area: controls;
-  width: 100%;
-  max-width: 620px;
-  min-width: 0;
 }
 
 .compact-eyebrow {
@@ -559,7 +549,7 @@ main:focus {
 }
 
 .search input:focus {
-  outline: none;
+  outline: 2px solid transparent;
 }
 
 .search input::placeholder {
@@ -617,7 +607,7 @@ main:focus {
   display: none;
   width: 13px;
   height: 13px;
-  border: 1.5px solid rgba(243, 240, 231, 0.35);
+  border: 1.5px solid rgba(13, 12, 9, 0.25);
   border-top-color: var(--paper);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
@@ -680,6 +670,13 @@ main:focus {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--ink-soft);
+}
+
+@media (pointer: coarse) {
+  .example {
+    min-height: 44px;
+    padding: 6px 14px 6px 8px;
+  }
 }
 
 .search-hint {
