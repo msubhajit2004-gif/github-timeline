@@ -356,7 +356,7 @@
     return `${CACHE_PREFIX}${login.toLowerCase()}`;
   }
 
-  function readCache(login) {
+  function readCache(login, options = {}) {
     try {
       const raw = window.localStorage.getItem(cacheKey(login));
       if (!raw) return null;
@@ -371,8 +371,7 @@
         window.localStorage.removeItem(cacheKey(login));
         return null;
       }
-      if (Date.now() - entry.savedAt > CACHE_TTL) {
-        window.localStorage.removeItem(cacheKey(login));
+      if (!options.allowStale && Date.now() - entry.savedAt > CACHE_TTL) {
         return null;
       }
       return entry;
@@ -470,15 +469,40 @@
         ? AbortSignal.any([signal, timeout])
         : signal;
 
-    let response;
-    try {
-      response = await fetch(`${API_ROOT}${path}`, {
-        signal: requestSignal,
-        headers: { Accept: "application/vnd.github+json" }
-      });
-    } catch (error) {
-      if (error && error.name === "AbortError") throw error;
-      throw new ApiError("network");
+    let response = null;
+    const canUseProxy =
+      typeof window !== "undefined" &&
+      window.location &&
+      (window.location.protocol === "http:" || window.location.protocol === "https:");
+
+    if (canUseProxy) {
+      try {
+        const proxied = await fetch(
+          `/api/github?path=${encodeURIComponent(path)}`,
+          {
+            signal: requestSignal,
+            headers: { Accept: "application/vnd.github+json" }
+          }
+        );
+        if (proxied.headers.get("x-timeline-proxy") === "1") {
+          response = proxied;
+        }
+      } catch (error) {
+        if (error && error.name === "AbortError") throw error;
+        /* Fall back to direct GitHub API if proxy is unavailable. */
+      }
+    }
+
+    if (!response) {
+      try {
+        response = await fetch(`${API_ROOT}${path}`, {
+          signal: requestSignal,
+          headers: { Accept: "application/vnd.github+json" }
+        });
+      } catch (error) {
+        if (error && error.name === "AbortError") throw error;
+        throw new ApiError("network");
+      }
     }
 
     if (!response.ok) {
@@ -1530,9 +1554,20 @@
   async function fetchUserWithCache(login, signal) {
     const cached = readCache(login);
     if (cached) return cached;
-    const data = await fetchTimeline(login, signal);
-    writeCache(data);
-    return data;
+    try {
+      const data = await fetchTimeline(login, signal);
+      writeCache(data);
+      return data;
+    } catch (error) {
+      if (error && error.kind === "rate") {
+        const stale = readCache(login, { allowStale: true });
+        if (stale) {
+          showToast("Showing cached timeline — GitHub rate limit reached");
+          return stale;
+        }
+      }
+      throw error;
+    }
   }
 
   async function startLookup(rawA, rawB, options = {}) {

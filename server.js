@@ -1,6 +1,7 @@
 const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const githubProxy = require("./api/github");
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT) || 3000;
@@ -66,6 +67,11 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.includes("\0")) {
     send(res, 400, "Bad request");
+    return;
+  }
+
+  if (pathname === "/api/github") {
+    await githubProxy(req, res);
     return;
   }
 
